@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, time
 from typing import Any
 from urllib.parse import urlparse
 
@@ -12,8 +12,8 @@ import redis
 class IngestWriter:
     def __init__(self, postgres_dsn: str, clickhouse_dsn: str, redis_url: str) -> None:
         pg_dsn = postgres_dsn.replace("postgresql+psycopg://", "postgresql://")
-        self._pg = psycopg.connect(pg_dsn, autocommit=True)
-        self._redis = redis.Redis.from_url(redis_url, decode_responses=True)
+        self._pg = psycopg.connect(pg_dsn, autocommit=True, connect_timeout=5)
+        self._redis = redis.Redis.from_url(redis_url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2)
 
         parsed = urlparse(clickhouse_dsn)
         self._ch = clickhouse_connect.get_client(
@@ -22,6 +22,8 @@ class IngestWriter:
             username=parsed.username or "default",
             password=parsed.password or "",
             database=parsed.path.lstrip("/") or "default",
+            connect_timeout=5,
+            send_receive_timeout=20,
         )
 
     def upsert_symbol_mapping(self, rows: list[dict[str, Any]]) -> int:
@@ -51,6 +53,7 @@ class IngestWriter:
             return 0
 
         payload = []
+        now_dt = datetime.now().astimezone()
         for item in rows:
             payload.append(
                 [
@@ -69,7 +72,7 @@ class IngestWriter:
                     source,
                     1,
                     1,
-                    datetime.now(),
+                    now_dt,
                 ]
             )
 
@@ -111,7 +114,7 @@ class IngestWriter:
         insert into source_checkpoint(source, dataset, symbol, freq, watermark_ts, status, last_error, updated_at)
         values (%s, %s, %s, %s, %s, %s, %s, now())
         on conflict (source, dataset, symbol, freq) do update set
-          watermark_ts = excluded.watermark_ts,
+          watermark_ts = COALESCE(GREATEST(source_checkpoint.watermark_ts, excluded.watermark_ts), excluded.watermark_ts),
           status = excluded.status,
           last_error = excluded.last_error,
           updated_at = now();
@@ -119,5 +122,42 @@ class IngestWriter:
         with self._pg.cursor() as cur:
             cur.execute(sql, (source, dataset, symbol, freq, watermark_ts, status, last_error))
 
-    def write_snapshot_cache(self, symbol: str, payload: dict[str, Any]) -> None:
-        self._redis.hset(f"snap:{symbol}", mapping=payload)
+    def get_checkpoint(self, source: str, dataset: str, symbol: str, freq: str) -> datetime | None:
+        sql = """
+        select watermark_ts
+        from source_checkpoint
+        where source = %s and dataset = %s and symbol = %s and freq = %s
+        """
+        with self._pg.cursor() as cur:
+            cur.execute(sql, (source, dataset, symbol, freq))
+            row = cur.fetchone()
+            return row[0] if row else None
+
+    def write_snapshot_cache_from_daily(self, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            return
+
+        pipe = self._redis.pipeline()
+        for item in rows:
+            trade_date = datetime.strptime(str(item["trade_date"]), "%Y%m%d").date()
+            asof_dt = datetime.combine(trade_date, time(15, 0)).astimezone()
+            pipe.hset(
+                f"snap:{item['ts_code']}",
+                mapping={
+                    "symbol": item["ts_code"],
+                    "price": float(item.get("close") or 0),
+                    "volume": float(item.get("vol") or 0),
+                    "amount": float(item.get("amount") or 0),
+                    "bid1": float(item.get("close") or 0),
+                    "ask1": float(item.get("close") or 0),
+                    "asof_time": asof_dt.isoformat(),
+                    "source": "tushare",
+                    "is_final": 1,
+                    "version": 1,
+                },
+            )
+        pipe.set("health:qmt_connected", "0")
+        pipe.execute()
+
+    def mark_qmt_disconnected(self) -> None:
+        self._redis.set("health:qmt_connected", "0")

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections import defaultdict
 from dataclasses import asdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
@@ -56,8 +56,8 @@ class InMemoryStore:
                 bid1=12.33,
                 ask1=12.34,
                 asof_time=now,
-                source="qmt",
-                is_final=False,
+                source="tushare",
+                is_final=True,
                 version=1,
             )
         }
@@ -76,8 +76,8 @@ class InMemoryStore:
                     close=12.0 + idx * 0.001,
                     volume=10_000 + idx,
                     amount=120_000 + idx * 10,
-                    source="qmt",
-                    is_final=False,
+                    source="tushare",
+                    is_final=True,
                     version=1,
                 )
             )
@@ -104,11 +104,11 @@ class InMemoryStore:
         self._status: dict[str, DataStatus] = {
             "000001.SZ": DataStatus(
                 symbol="000001.SZ",
-                qmt_connected=True,
+                qmt_connected=False,
                 tushare_last_sync=now - timedelta(hours=1),
                 latest_snapshot_time=now,
                 lag_ms=15,
-                daily_finalized=False,
+                daily_finalized=True,
             )
         }
 
@@ -243,10 +243,16 @@ class HybridStore:
 
     def get_snapshot(self, symbol: str) -> Snapshot | None:
         if self._redis is None:
+            from_daily = self._snapshot_from_daily(symbol)
+            if from_daily is not None:
+                return from_daily
             return self._fallback.get_snapshot(symbol)
 
         data = self._redis.hgetall(f"snap:{symbol}")
         if not data:
+            from_daily = self._snapshot_from_daily(symbol)
+            if from_daily is not None:
+                return from_daily
             return self._fallback.get_snapshot(symbol)
 
         asof_time = _parse_iso_ts(data.get("asof_time")) or datetime.now().astimezone()
@@ -261,6 +267,39 @@ class HybridStore:
             source=data.get("source", "qmt"),
             is_final=data.get("is_final", "0") in {"1", "true", "True", True},
             version=int(data.get("version", 1)),
+        )
+
+    def _snapshot_from_daily(self, symbol: str) -> Snapshot | None:
+        if self._ch is None:
+            return None
+        sql = """
+        select symbol, trade_date, close, volume, amount, source, is_final, version
+        from market_daily_merged
+        where symbol = %(symbol)s
+        order by trade_date desc
+        limit 1
+        """
+        try:
+            rows = self._ch.query(sql, parameters={"symbol": symbol}).result_rows
+        except Exception:
+            return None
+        if not rows:
+            return None
+
+        row = rows[0]
+        asof_time = datetime.combine(row[1], time(15, 0)).astimezone()
+        close_price = float(row[2])
+        return Snapshot(
+            symbol=str(row[0]),
+            price=close_price,
+            volume=float(row[3]),
+            amount=float(row[4]),
+            bid1=close_price,
+            ask1=close_price,
+            asof_time=asof_time,
+            source=str(row[5]),
+            is_final=bool(row[6]),
+            version=int(row[7]),
         )
 
     def get_bars_1m(
@@ -368,7 +407,7 @@ class HybridStore:
     def get_status(self, symbol: str) -> DataStatus | None:
         snapshot = self.get_snapshot(symbol)
         latest_snapshot_time = snapshot.asof_time if snapshot is not None else None
-        qmt_connected = True
+        qmt_connected = False
 
         if self._redis is not None:
             qmt_value = self._redis.get("health:qmt_connected")

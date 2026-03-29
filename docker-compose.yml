@@ -81,6 +81,34 @@ services:
       timeout: 3s
       retries: 20
 
+  ingest:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ashare-ingest
+    command: ["python", "-m", "services.ingest.app.main", "daemon"]
+    environment:
+      POSTGRES_DSN: postgresql+psycopg://postgres:postgres@postgres:5432/ashare
+      CLICKHOUSE_DSN: clickhouse://default:@clickhouse:8123/default
+      REDIS_URL: redis://redis:6379/0
+      TUSHARE_TOKEN: ${TUSHARE_TOKEN:-}
+      TIMEZONE: ${TIMEZONE:-Asia/Shanghai}
+      HISTORY_START_DATE: ${HISTORY_START_DATE:-20100101}
+      REFRESH_LOOKBACK_DAYS: ${REFRESH_LOOKBACK_DAYS:-7}
+      BOOTSTRAP_BATCH_DAYS: ${BOOTSTRAP_BATCH_DAYS:-3}
+      BOOTSTRAP_WINDOW_DAYS: ${BOOTSTRAP_WINDOW_DAYS:-120}
+      BOOTSTRAP_INTERVAL_SECONDS: ${BOOTSTRAP_INTERVAL_SECONDS:-20}
+      REFRESH_INTERVAL_MINUTES: ${REFRESH_INTERVAL_MINUTES:-30}
+      STOCK_BASIC_INTERVAL_HOURS: ${STOCK_BASIC_INTERVAL_HOURS:-12}
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    restart: unless-stopped
+
   stream:
     build:
       context: .
@@ -98,6 +126,7 @@ services:
       clickhouse:
         condition: service_healthy
     restart: unless-stopped
+    profiles: ["qmt"]
 
   ingest-once:
     build:

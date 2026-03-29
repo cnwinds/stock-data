@@ -77,6 +77,10 @@ curl -s "http://localhost:8080/api/v1/market/snapshot?symbol=000001.SZ"
 curl -s "http://localhost:8080/api/v1/market/bars/1m?symbol=000001.SZ&limit=120"
 ```
 
+说明：
+- 若未启用 QMT 流服务，`1m` 数据可能为空（该接口主要由实时流驱动）。
+- 在仅 Tushare 模式下，建议优先使用 `daily` 与 `snapshot`。
+
 ### 4.3 日线（融合后）
 - `GET /market/daily?symbol=000001.SZ&start_date=20260101&end_date=20260329&limit=500`
 - 日期格式：`YYYYMMDD`
@@ -138,4 +142,3 @@ curl -s -X POST "http://localhost:8080/api/v1/pro" \
 - V1 以 `snapshot + 1m + daily + /pro` 为核心。
 - 完整 OpenAPI 见：`docs/openapi.yaml`
 - 详细 API 说明见：`docs/api-spec.md`
-

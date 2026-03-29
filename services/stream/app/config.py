@@ -7,7 +7,7 @@ class StreamSettings(BaseSettings):
     qmt_endpoint: str = "tcp://127.0.0.1:9101"
     qmt_source_id: str = "gj-qmt"
 
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", case_sensitive=False)
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", case_sensitive=False, extra="ignore")
 
 
 settings = StreamSettings()

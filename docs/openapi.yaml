@@ -1,0 +1,288 @@
+openapi: 3.1.0
+info:
+  title: AShare Data Platform API
+  version: 0.1.0
+servers:
+  - url: http://localhost:8080
+paths:
+  /healthz:
+    get:
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+  /api/v1/pro:
+    post:
+      summary: Tushare-compatible endpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProRequest'
+      responses:
+        '200':
+          description: Compatible response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProResponse'
+  /api/v1/market/snapshot:
+    get:
+      summary: Get realtime snapshot
+      parameters:
+        - in: query
+          name: symbol
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnapshotResponse'
+  /api/v1/market/bars/1m:
+    get:
+      summary: Get 1m bars
+      parameters:
+        - in: query
+          name: symbol
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: start
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: end
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 240
+      responses:
+        '200':
+          description: 1m bars
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bar1mResponse'
+  /api/v1/market/daily:
+    get:
+      summary: Get merged daily bars
+      parameters:
+        - in: query
+          name: symbol
+          required: true
+          schema:
+            type: string
+        - in: query
+          name: start_date
+          required: false
+          schema:
+            type: string
+            description: YYYYMMDD
+        - in: query
+          name: end_date
+          required: false
+          schema:
+            type: string
+            description: YYYYMMDD
+        - in: query
+          name: limit
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 500
+      responses:
+        '200':
+          description: Daily bars
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyResponse'
+  /api/v1/meta/data_status:
+    get:
+      summary: Get data freshness status
+      parameters:
+        - in: query
+          name: symbol
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Data status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataStatusResponse'
+components:
+  schemas:
+    ProRequest:
+      type: object
+      required: [api_name, token, params]
+      properties:
+        api_name:
+          type: string
+        token:
+          type: string
+        params:
+          type: object
+          additionalProperties: true
+        fields:
+          type: string
+    ProResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        msg:
+          type: string
+        data:
+          type: object
+          properties:
+            fields:
+              type: array
+              items:
+                type: string
+            items:
+              type: array
+              items:
+                type: array
+                items: {}
+        request_id:
+          type: string
+    SnapshotResponse:
+      type: object
+      properties:
+        symbol:
+          type: string
+        price:
+          type: number
+        volume:
+          type: number
+        amount:
+          type: number
+        bid1:
+          type: number
+          nullable: true
+        ask1:
+          type: number
+          nullable: true
+        asof_time:
+          type: string
+          format: date-time
+        source:
+          type: string
+        is_final:
+          type: boolean
+        version:
+          type: integer
+        lag_ms:
+          type: integer
+        request_id:
+          type: string
+    Bar1mResponse:
+      type: object
+      properties:
+        symbol:
+          type: string
+        bars:
+          type: array
+          items:
+            type: object
+            properties:
+              bar_time:
+                type: string
+                format: date-time
+              open:
+                type: number
+              high:
+                type: number
+              low:
+                type: number
+              close:
+                type: number
+              volume:
+                type: number
+              amount:
+                type: number
+              source:
+                type: string
+              is_final:
+                type: boolean
+              version:
+                type: integer
+        request_id:
+          type: string
+    DailyResponse:
+      type: object
+      properties:
+        symbol:
+          type: string
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              trade_date:
+                type: string
+                format: date
+              open:
+                type: number
+              high:
+                type: number
+              low:
+                type: number
+              close:
+                type: number
+              volume:
+                type: number
+              amount:
+                type: number
+              adj_factor:
+                type: number
+              source:
+                type: string
+              is_final:
+                type: boolean
+              version:
+                type: integer
+        request_id:
+          type: string
+    DataStatusResponse:
+      type: object
+      properties:
+        symbol:
+          type: string
+        qmt_connected:
+          type: boolean
+        tushare_last_sync:
+          type: string
+          format: date-time
+          nullable: true
+        latest_snapshot_time:
+          type: string
+          format: date-time
+          nullable: true
+        lag_ms:
+          type: integer
+        daily_finalized:
+          type: boolean
+        request_id:
+          type: string

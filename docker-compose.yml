@@ -1,0 +1,37 @@
+services:
+  redis:
+    image: redis:7.2-alpine
+    container_name: ashare-redis
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: ashare-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ashare
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./sql/001_postgres_control_plane.sql:/docker-entrypoint-initdb.d/001_postgres_control_plane.sql:ro
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    container_name: ashare-clickhouse
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - ch-data:/var/lib/clickhouse
+      - ./sql/002_clickhouse_market.sql:/docker-entrypoint-initdb.d/002_clickhouse_market.sql:ro
+
+volumes:
+  redis-data:
+  pg-data:
+  ch-data:

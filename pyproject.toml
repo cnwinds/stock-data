@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ashare-data-platform"
+version = "0.1.0"
+description = "A-share data platform with Tushare history + QMT realtime fusion"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.116.0",
+  "uvicorn[standard]>=0.35.0",
+  "pydantic>=2.11.0",
+  "pydantic-settings>=2.10.0",
+  "sqlalchemy>=2.0.40",
+  "psycopg[binary]>=3.2.0",
+  "redis>=5.0.0",
+  "clickhouse-connect>=0.8.0",
+  "httpx>=0.28.0",
+  "apscheduler>=3.11.0",
+  "orjson>=3.11.0",
+  "python-dotenv>=1.0.0"
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-asyncio>=0.24.0"
+]
+
+[tool.setuptools]
+packages = ["services", "services.api", "services.api.app", "services.api.app.routes", "services.ingest", "services.ingest.app", "services.stream", "services.stream.app", "shared"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

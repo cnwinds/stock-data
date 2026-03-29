@@ -7,6 +7,11 @@ services:
       - "6379:6379"
     volumes:
       - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   postgres:
     image: postgres:16-alpine
@@ -20,6 +25,11 @@ services:
     volumes:
       - pg-data:/var/lib/postgresql/data
       - ./sql/001_postgres_control_plane.sql:/docker-entrypoint-initdb.d/001_postgres_control_plane.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ashare"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   clickhouse:
     image: clickhouse/clickhouse-server:24.8
@@ -30,6 +40,85 @@ services:
     volumes:
       - ch-data:/var/lib/clickhouse
       - ./sql/002_clickhouse_market.sql:/docker-entrypoint-initdb.d/002_clickhouse_market.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping | grep -q Ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ashare-api
+    command: ["uvicorn", "services.api.app.main:app", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      APP_ENV: docker
+      APP_NAME: ashare-data-platform
+      API_HOST: 0.0.0.0
+      API_PORT: 8080
+      STORE_BACKEND: hybrid
+      POSTGRES_DSN: postgresql+psycopg://postgres:postgres@postgres:5432/ashare
+      CLICKHOUSE_DSN: clickhouse://default:@clickhouse:8123/default
+      REDIS_URL: redis://redis:6379/0
+      TUSHARE_TOKEN: ${TUSHARE_TOKEN:-}
+      QMT_ENDPOINT: ${QMT_ENDPOINT:-tcp://qmt-adapter:9101}
+      QMT_SOURCE_ID: ${QMT_SOURCE_ID:-gj-qmt}
+      BACKFILL_LOOKBACK_DAYS: ${BACKFILL_LOOKBACK_DAYS:-5}
+      SNAPSHOT_STALE_MS: ${SNAPSHOT_STALE_MS:-3000}
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  stream:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ashare-stream
+    command: ["python", "-m", "services.stream.app.main"]
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      CLICKHOUSE_DSN: clickhouse://default:@clickhouse:8123/default
+      QMT_ENDPOINT: ${QMT_ENDPOINT:-tcp://qmt-adapter:9101}
+      QMT_SOURCE_ID: ${QMT_SOURCE_ID:-gj-qmt}
+    depends_on:
+      redis:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ingest-once:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ashare-ingest-once
+    command: ["python", "-m", "services.ingest.app.main", "sync-stock-basic"]
+    environment:
+      POSTGRES_DSN: postgresql+psycopg://postgres:postgres@postgres:5432/ashare
+      CLICKHOUSE_DSN: clickhouse://default:@clickhouse:8123/default
+      REDIS_URL: redis://redis:6379/0
+      TUSHARE_TOKEN: ${TUSHARE_TOKEN:-}
+      BACKFILL_LOOKBACK_DAYS: ${BACKFILL_LOOKBACK_DAYS:-5}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    profiles: ["bootstrap"]
 
 volumes:
   redis-data:
